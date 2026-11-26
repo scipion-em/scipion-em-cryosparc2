@@ -26,6 +26,7 @@
 # **************************************************************************
 import ast
 import getpass
+import json
 import logging
 import os
 import shutil
@@ -134,6 +135,19 @@ def _runCliExpression(expression, printCmd=True):
     return _runCommandRaw(cmd, printCmd=printCmd)
 
 
+def _parseCliLiteral(text):
+    """A value printed by the cryoSPARC tools: JSON in cryoSPARC >= 5 (null, true, false), a Python
+    literal before. Raises ValueError when it is neither."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError) as error:
+        raise ValueError(str(error))
+
+
 def _runCliValue(expression, printCmd=True):
     _, output = _runCliExpression(expression, printCmd=printCmd)
     output = output.strip()
@@ -142,14 +156,14 @@ def _runCliValue(expression, printCmd=True):
         return None
 
     try:
-        return ast.literal_eval(output)
-    except Exception:
+        return _parseCliLiteral(output)
+    except ValueError:
         pass
     # The value is the last line: the ones before may be warnings or banners of the cryoSPARC tools
     lastLine = output.splitlines()[-1].strip()
     try:
-        return ast.literal_eval(lastLine)
-    except Exception:
+        return _parseCliLiteral(lastLine)
+    except ValueError:
         return lastLine
 
 

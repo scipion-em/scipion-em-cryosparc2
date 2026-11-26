@@ -201,6 +201,25 @@ class TestJobLifecycle(unittest.TestCase):
         with patch.object(csutils, '_runCliExpression', return_value=(0, "WARNING: a banner line\n'J5'")):
             self.assertEqual(csutils._runCliValue("api.jobs.create(...).uid"), 'J5')
 
+    def testAnEmptyFieldOfCryosparc5IsRead(self):
+        # cryoSPARC 5 prints JSON: a workspace without description comes as null
+        output = '[["W1", "initial model", ""], ["W2", "Instance Testing", null]]'
+        with patch.object(csutils, '_runCliExpression', return_value=(0, output)):
+            self.assertEqual(csutils._runCliValue("..."),
+                             [["W1", "initial model", ""], ["W2", "Instance Testing", None]])
+
+    def testTheWorkspacesOfCryosparc5AreListedWhateverTheirDescription(self):
+        output = 'WARNING: a banner line\n[["W1", "initial model", ""], ["W2", "Instance Testing", null]]'
+        with patch.object(csutils, '_isCryosparcV5OrNewer', return_value=True), \
+                patch.object(csutils, '_runCliExpression', return_value=(0, output)):
+            workspaces = csutils.getCryosparcWorkSpaces('P1')
+        self.assertEqual([w['uid'] for w in workspaces], ['W1', 'W2'])
+        self.assertIsNone(workspaces[-1]['description'])
+
+    def testJsonBooleansAreRead(self):
+        with patch.object(csutils, '_runCliExpression', return_value=(0, 'true')):
+            self.assertIs(csutils._runCliValue("..."), True)
+
     def testAnUnknownVersionGivesAClearError(self):
         with patch.object(csutils, '_isCryosparcV5OrNewer', return_value=False), \
                 patch.object(csutils, 'getCryosparcVersion', return_value=V_UNKNOWN), \
