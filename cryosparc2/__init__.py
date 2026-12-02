@@ -26,6 +26,7 @@
 # **************************************************************************
 
 import os
+import sys
 import pwem as em
 import pyworkflow.utils as pwutils
 from pyworkflow import VarTypes, SPA
@@ -100,7 +101,9 @@ class Plugin(em.Plugin):
         PYEM_INSTALLED = f"pyem_{PYEM_VERSION}_installed"
         ENV_NAME = getPyemEnvName(PYEM_VERSION)
 
-        installCmd = ["pip uninstall -y pyem && ",
+        # An old pyem installed in Scipion's own Python is removed, with that Python's pip (a bare "pip" may not
+        # be in the PATH of who installs)
+        installCmd = [f"{sys.executable} -m pip uninstall -y pyem && ",
                       cls.getCondaActivationCmd(),
                       f'conda create -y -n {ENV_NAME} python=3.8 -c conda-forge -c anaconda && ',
                       f'conda activate {ENV_NAME} && pip install git+https://github.com/asarnow/pyem.git@0394d5bf6096377ca7cc7b6dd74484f1f40f37a8 && pip install numpy==1.23.5']
