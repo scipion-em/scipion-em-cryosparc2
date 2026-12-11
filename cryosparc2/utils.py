@@ -947,6 +947,91 @@ def doImportMicrographs(protocol):
     return import_particles
 
 
+# Files cryoSPARC reads with the origin at the other corner from MRC ones (as Xmipp does too; MotionCor, Relion
+# and IMOD read them as SerialEM wrote them, matching their MRC gain references)
+TIFF_LIKE = ('.tif', '.tiff', '.eer', '.gain')
+
+
+def _tiffLike(path):
+    return os.path.splitext(str(path).lower())[1] in TIFF_LIKE
+
+
+def gainNeedsFlipY(movieFile, gainFile):
+    """ Whether cryoSPARC needs the gain flipped in Y to match the movies (as it does with MotionCor and Relion):
+    when one is a TIFF-like file and the other an MRC, cryoSPARC reads them upside down from each other. """
+    return bool(gainFile) and _tiffLike(movieFile) != _tiffLike(gainFile)
+
+
+def micrographsNeedFlipY(movieFile):
+    """ Whether the micrographs cryoSPARC makes from these movies are upside down from the ones MotionCor and
+    Relion make (cryoSPARC reads TIFF-like movies with the origin at the other corner). """
+    return _tiffLike(movieFile)
+
+
+def writeMrcFlippedY(inputFile, outputFile):
+    """ A copy of an MRC image upside down (e.g. a gain reference, or a micrograph made by cryoSPARC from TIFF
+    movies, to be as MotionCor and Relion make it). """
+    import mrcfile
+    import numpy
+    with mrcfile.open(inputFile, permissive=True) as image:
+        data = numpy.flip(numpy.asarray(image.data), axis=-2)
+        voxelSize = image.voxel_size
+    with mrcfile.new(outputFile, overwrite=True) as flipped:
+        flipped.set_data(numpy.ascontiguousarray(data))
+        flipped.voxel_size = voxelSize
+    return outputFile
+
+
+def importMoviesParams(movies, movieFolder, gainRotation=0, gainFlip=0, totalDose=None, gainFile=None):
+    """ The parameters of cryoSPARC's Import Movies for these movies, linked in movieFolder. The total dose is
+    the dose per frame times the frames, unless given; the gain, the movies' unless given. """
+    acquisition = movies.getAcquisition()
+    firstMovie = movies.getFirstItem()
+    links = sorted(os.listdir(movieFolder))
+    extension = os.path.splitext(links[0])[1] if links else '.mrc'
+    if totalDose is None:
+        frames = firstMovie.getNumberOfFrames() if hasattr(firstMovie, 'getNumberOfFrames') else None
+        frames = frames or movies.getDimensions()[2]
+        totalDose = float(acquisition.getDosePerFrame() or 0) * int(frames)
+    params = {"blob_paths": str(os.path.join(os.path.abspath(movieFolder), '*%s' % extension)),
+              "psize_A": str(movies.getSamplingRate()),
+              "accel_kv": str(acquisition.getVoltage()),
+              "cs_mm": str(acquisition.getSphericalAberration()),
+              "total_dose_e_per_A2": str(round(totalDose, 4)),
+              "gainref_rotate_num": str(int(gainRotation or 0)),
+              "gainref_flip_x": str(int(gainFlip or 0) == 1),
+              "gainref_flip_y": str(int(gainFlip or 0) == 2)}
+    gain = gainFile or movies.getGain()
+    if gain:
+        params["gainref_path"] = str(os.path.abspath(gain))
+    return params
+
+
+def doImportMovies(protocol, movieFolder):
+    print(pwutils.yellowStr("Importing movies..."), flush=True)
+    movies = protocol._getInputMovies()
+    totalDose = protocol.override_total_exp.get() if hasattr(protocol, 'override_total_exp') else None
+    gain = movies.getGain()
+    if gainNeedsFlipY(movies.getFirstItem().getFileName(), gain):
+        gain = writeMrcFlippedY(gain, protocol._getExtraPath('gain_flipped_y.mrc'))
+        print("The gain reference is flipped in Y, as cryoSPARC reads these movies upside down from it",
+              flush=True)
+    params = importMoviesParams(movies, movieFolder,
+                                protocol.getAttributeValue('gainRotation'), protocol.getAttributeValue('gainFlip'),
+                                totalDose, gain)
+    preprocessLane = _getProtocolPreprocessLane(protocol)
+    importedMovies = _enqueueImportJob(protocol, 'importMoviesJob', "import_movies", protocol.projectName,
+                                       protocol.workSpaceName, str(params).replace('\'', '"'), '{}',
+                                       preprocessLane)
+
+    waitForCryosparc(protocol.projectName.get(), importedMovies.get(),
+                     "An error occurred importing movies. "
+                     "Please, go to cryoSPARC software for more "
+                     "details.")
+
+    return importedMovies
+
+
 def doJob(jobType, projectName, workSpaceName, params, input_group_connect):
     """
     do_job(job_type, puid='P1', wuid='W1', uuid='devuser', params={},

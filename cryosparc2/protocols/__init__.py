@@ -45,6 +45,7 @@ from .protocol_cryosparc_3d_variability_display import ProtCryoSparc3DVariabilit
 
 from .protocol_cryosparc_blob_picker import ProtCryoSparcBlobPicker
 from .protocol_cryosparc_patch_ctf_estimation import ProtCryoSparcPatchCTFEstimate
+from .protocol_cryosparc_patch_motion_correction import ProtCryoSparcPatchMotionCorrection
 
 
 from .protocol_cryosparc_3D_flex_data_prepare import ProtCryoSparc3DFlexDataPrepare

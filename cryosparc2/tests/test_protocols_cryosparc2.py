@@ -1336,3 +1336,126 @@ class TestCryosparcStepDetails(BaseTest):
             fscFile = prot._downloadLegacyFscFileById('f1')
 
         self.assertTrue(os.path.abspath(fscFile).startswith(os.path.abspath(prot._getTmpPath())), fscFile)
+
+
+class TestCryosparcPatchMotionCorrection(BaseTest):
+    """ cryoSPARC's Patch Motion Correction on three movies of the relion 3.0 tutorial, with their gain. """
+    @classmethod
+    def setUpClass(cls):
+        setupTestProject(cls)
+        dataset = DataSet.getDataSet('relion30_tutorial')
+        cls.protImport = cls.newProtocol(ProtImportMovies,
+                                         filesPath=dataset.getFile('Movies'),
+                                         filesPattern='20170629_0002[1-3]_frameImage.tiff',
+                                         samplingRateMode=0, samplingRate=0.885, voltage=200,
+                                         sphericalAberration=1.4, dosePerFrame=1.277,
+                                         gainFile=dataset.getFile('Movies/gain.mrc'))
+        cls.launchProtocol(cls.protImport)
+
+    def testPatchMotionCorrectionGivesTheMicrographsOfEachMovie(self):
+        import mrcfile
+        movies = self.protImport.outputMovies
+        prot = self.newProtocol(ProtCryoSparcPatchMotionCorrection, memoryfix2=True)
+        prot.inputMovies.set(movies)
+        self.launchProtocol(prot)
+
+        for outputName in ('outputMicrographsDoseWeighted', 'outputMicrographs'):
+            mics = getattr(prot, outputName, None)
+            self.assertIsNotNone(mics, "%s was not created" % outputName)
+            self.assertEqual(mics.getSize(), 3)
+            self.assertAlmostEqual(mics.getSamplingRate(), 0.885, places=3)
+            # Each micrograph is its movie's: the same id and name
+            self.assertEqual(sorted(mic.getObjId() for mic in mics), sorted(movie.getObjId() for movie in movies))
+            for mic in mics:
+                self.assertEqual(mic.getMicName(), movies[mic.getObjId()].getMicName())
+                with mrcfile.open(mic.getFileName(), permissive=True, header_only=True) as mrc:
+                    # A 2D image, in 32-bit floats that every program reads
+                    self.assertEqual(int(mrc.header.nz), 1)
+                    self.assertEqual(int(mrc.header.mode), 2)
+        # As MotionCor and Relion make them: upside down from the TIFF movie as Xmipp (and cryoSPARC) reads it
+        asIs, flipped = self._orientation(prot.outputMicrographsDoseWeighted.getFirstItem().getFileName(),
+                                          movies[prot.outputMicrographsDoseWeighted.getFirstItem().getObjId()])
+        self.assertGreater(flipped, 0.2)
+        self.assertLess(asIs, 0.1)
+        # The gain was applied as these TIFF movies need (cryoSPARC reads them upside down from the MRC gain):
+        # no trace of it is left in the micrographs, in either orientation
+        imprint = self._gainImprint([mic.getFileName() for mic in prot.outputMicrographs], movies.getGain())
+        self.assertLess(max(abs(value) for value in imprint), 0.05, imprint)
+
+    @staticmethod
+    def _orientation(micFile, movie):
+        """ Correlation of the micrograph's fine detail with its movie's (its first frames summed), as is and with
+        the micrograph upside down. """
+        import mrcfile
+        import numpy as np
+        from scipy.ndimage import gaussian_filter
+        from pwem.emlib.image import ImageHandler
+
+        def band(data, factor=8):
+            h, w = (data.shape[0] // factor) * factor, (data.shape[1] // factor) * factor
+            data = data[:h, :w].reshape(h // factor, factor, w // factor, factor).mean((1, 3))
+            return gaussian_filter(data, 1.5) - gaussian_filter(data, 8)
+
+        handler = ImageHandler()
+        frames = sum(np.asarray(handler.read((index, movie.getFileName())).getData(), dtype=np.float32)
+                     for index in range(1, 9))
+        reference = band(frames)
+        with mrcfile.open(micFile, permissive=True) as mrc:
+            mic = band(np.asarray(mrc.data, dtype=np.float32))
+        return [float(np.corrcoef(image.ravel(), reference.ravel())[0, 1]) for image in (mic, mic[::-1])]
+
+    @staticmethod
+    def _gainImprint(micFiles, gainFile):
+        """ Mean correlation of the micrographs' fine pixel pattern with the gain's, as is and upside down. """
+        import mrcfile
+        import numpy as np
+        from scipy.ndimage import uniform_filter
+
+        def pattern(fileName):
+            with mrcfile.open(fileName, permissive=True) as mrc:
+                data = np.asarray(mrc.data, dtype=np.float32)
+            h, w = (data.shape[0] // 4) * 4, (data.shape[1] // 4) * 4
+            data = data[:h, :w].reshape(h // 4, 4, w // 4, 4).mean((1, 3))
+            return data - uniform_filter(data, 9)
+
+        gain = pattern(gainFile)
+        mics = [pattern(fileName) for fileName in micFiles]
+        return [float(np.mean([np.corrcoef(mic.ravel(), reference.ravel())[0, 1] for mic in mics]))
+                for reference in (gain, gain[::-1])]
+
+    def testTheImportOfTheMoviesHasTheirGainDoseAndOrientation(self):
+        from ..utils import importMoviesParams
+        movies = self.protImport.outputMovies
+        folder = self.getOutputPath('links')
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, 'mov000001_a.tiff'), 'w').close()
+
+        params = importMoviesParams(movies, folder, gainRotation=1, gainFlip=2)
+
+        self.assertTrue(params['blob_paths'].endswith('*.tiff'))
+        self.assertTrue(params['gainref_path'].endswith('gain.mrc'))
+        # 1.277 e/A^2 per frame, 24 frames
+        self.assertAlmostEqual(float(params['total_dose_e_per_A2']), 1.277 * 24, places=3)
+        self.assertEqual((params['gainref_rotate_num'], params['gainref_flip_x'], params['gainref_flip_y']),
+                         ('1', 'False', 'True'))
+        self.assertEqual(float(importMoviesParams(movies, folder, totalDose=40)['total_dose_e_per_A2']), 40)
+
+    def testTheGainIsFlippedInYOnlyBetweenTiffAndMrc(self):
+        import mrcfile
+        import numpy as np
+        from ..utils import gainNeedsFlipY, writeMrcFlippedY
+        self.assertTrue(gainNeedsFlipY('a.tif', 'gain.mrc'))
+        self.assertTrue(gainNeedsFlipY('a.mrc', 'gain.gain'))
+        self.assertFalse(gainNeedsFlipY('a.tiff', 'gain.gain'))
+        self.assertFalse(gainNeedsFlipY('a.eer', 'gain.tif'))
+        self.assertFalse(gainNeedsFlipY('a.mrc', 'gain.mrc'))
+        self.assertFalse(gainNeedsFlipY('a.tif', None))
+
+        gain = self.getOutputPath('gain.mrc')
+        with mrcfile.new(gain, overwrite=True) as mrc:
+            mrc.set_data(np.arange(6, dtype=np.float32).reshape(2, 3))
+            mrc.voxel_size = 0.83
+        flipped = writeMrcFlippedY(gain, self.getOutputPath('flipped.mrc'))
+        with mrcfile.open(flipped) as mrc:
+            self.assertEqual(mrc.data.tolist(), [[3, 4, 5], [0, 1, 2]])
+            self.assertAlmostEqual(float(mrc.voxel_size.x), 0.83, places=3)
