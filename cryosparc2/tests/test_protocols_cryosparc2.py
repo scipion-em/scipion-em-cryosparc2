@@ -1030,6 +1030,30 @@ class TestCryosparcJobsOfAStep(BaseTest):
         self.assertEqual((prot.projectName.get(), prot.workSpaceName.get(), prot.projectDir.get()),
                          ('P1', 'W1', '/cs/P1'), 'The jobs stored by the run belong to P1.')
 
+    def testAProjectLeftWithoutWorkspaceGetsOne(self):
+        from unittest import mock
+        from ..protocols import protocol_base as base
+        prot = self._newProt()
+        prot.projectName.set(None)
+        prot.workSpaceName.set(None)
+
+        def utilsVariables():
+            prot.projectDirName, prot.projectPath = 'scipion', '/cs/scipion'
+            prot.projectContainerDir = self.getOutputPath()
+
+        # An earlier launch created the cryoSPARC project and stopped before creating its workspace
+        with mock.patch.object(prot, '_initializeUtilsVariables', side_effect=utilsVariables), \
+                mock.patch.object(base, 'getCryosparcProjectsList',
+                                  return_value=[{'title': 'scipion', 'project_dir': '/cs/P12', 'uid': 'P12'}]), \
+                mock.patch.object(base, 'getProjectPath', return_value=['/cs/P12']), \
+                mock.patch.object(base, 'getCryosparcVersion', return_value='4.7.1'), \
+                mock.patch.object(base, 'getCryosparcWorkSpaces', return_value=[]), \
+                mock.patch.object(base, 'createEmptyWorkSpace', return_value=(0, 'Created workspace W1')) as create:
+            prot._initializeCryosparcProject()
+
+        create.assert_called_once()
+        self.assertEqual((prot.projectName.get(), prot.workSpaceName.get()), ('P12', 'W1'))
+
     def testAbortingWhileCryosparcIsDownStillAborts(self):
         from unittest import mock
         from ..protocols import protocol_base as base

@@ -126,7 +126,14 @@ class ProtCryosparcBase(pw.EMProtocol):
                 self.projectName = pwobj.String(matchProjects[-1]['uid'])
 
             workspacesList = getCryosparcWorkSpaces(str(self.projectName))
-            self.workSpaceName = pwobj.String(workspacesList[-1]['uid'])
+            if workspacesList:
+                self.workSpaceName = pwobj.String(workspacesList[-1]['uid'])
+            else:
+                # A launch that stopped between creating the project and its workspace left it without one
+                print("The cryoSPARC project %s has no workspace: creating one" % self.projectName.get())
+                self.emptyWorkSpace = createEmptyWorkSpace(self.projectName, self.getRunName(),
+                                                           self.getObjComment())
+                self.workSpaceName = pwobj.String(self.emptyWorkSpace[-1].split()[-1])
 
     def _forgetCryosparcJobs(self):
         """ On Restart, nothing of a previous execution is taken back: its jobs still running are killed. """
