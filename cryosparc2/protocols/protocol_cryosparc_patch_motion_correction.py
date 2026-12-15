@@ -123,11 +123,6 @@ class ProtCryoSparcPatchMotionCorrection(ProtCryosparcBase):
                       label='Tile extent (A)',
                       help='Physical size of the tiles (patches) used for motion correction.')
 
-        form.addSection(label='General')
-        form.addParam('memoryfix2', BooleanParam, default=False,
-                      label='Low-memory mode',
-                      help='Use less GPU memory at the expense of speed, when the GPU runs out of memory. '
-                           'The results are the same.')
         form.addParam('output_f16', BooleanParam, default=False, expertLevel=LEVEL_ADVANCED,
                       label='Save results in 16-bit floating point',
                       help='Halves the disk space of the micrographs, but some programs cannot read them.')
@@ -141,6 +136,10 @@ class ProtCryoSparcPatchMotionCorrection(ProtCryosparcBase):
 
         # --------------[Compute settings]---------------------------
         form.addSection(label="Compute settings")
+        form.addParam('memoryfix2', BooleanParam, default=False,
+                      label='Low-memory mode',
+                      help='Use less GPU memory at the expense of speed, when the GPU runs out of memory. '
+                           'The results are the same.')
         addComputeSectionParams(form, allowMultipleGPUs=True)
 
     # --------------------------- INSERT steps functions -----------------------
