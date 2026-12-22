@@ -978,7 +978,7 @@ class TestCryosparcJobsOfAStep(BaseTest):
         with mock.patch.object(prot, '_initializeUtilsVariables', side_effect=utilsVariables), \
                 mock.patch.object(base, 'getCryosparcProjectsList',
                                   return_value=[{'title': 'scipion', 'project_dir': '/cs/P1', 'uid': 'P1'}]), \
-                mock.patch.object(base, 'getProjectPath', return_value=['/cs/P1']), \
+                mock.patch.object(base.os.path, 'isdir', return_value=True), \
                 mock.patch.object(base, 'getCryosparcVersion', return_value='4.4.0'), \
                 mock.patch.object(base, 'getCryosparcWorkSpaces', return_value=[{'uid': 'W1'}]):
             prot._initializeCryosparcProject()
@@ -1020,7 +1020,6 @@ class TestCryosparcJobsOfAStep(BaseTest):
                 mock.patch.object(base, 'getCryosparcProjectsList',
                                   return_value=[{'title': 'scipion', 'project_dir': '/cs/P1', 'uid': 'P1'},
                                                 {'title': 'scipion', 'project_dir': '/cs/P7', 'uid': 'P7'}]), \
-                mock.patch.object(base, 'getProjectPath', return_value=['/cs/P7']), \
                 mock.patch.object(base, 'getCryosparcVersion', return_value='4.4.0'), \
                 mock.patch.object(base, 'getCryosparcWorkSpaces', return_value=[{'uid': 'W1'}, {'uid': 'W9'}]):
             prot.projectDirName, prot.projectPath = 'scipion', '/cs/scipion'

@@ -45,7 +45,7 @@ from pwem.objects import FSC
 
 from ..constants import V3_3_1, excludedFSCValues, fscValues, V4_0_0, V4_1_0, RELIONCOLUMNS, V5_0_0
 from ..convert import convertBinaryVol, writeSetOfParticles, ImageHandler
-from ..utils import (getProjectPath, createEmptyProject,
+from ..utils import (createEmptyProject,
                      createEmptyWorkSpace, getProjectName,
                      getCryosparcProjectsDir, createProjectContainerDir,
                      doImportParticlesStar, doImportVolumes, killJob, clearJob,
@@ -103,10 +103,12 @@ class ProtCryosparcBase(pw.EMProtocol):
 
     def _findOrCreateCryosparcProject(self):
         projectsList = getCryosparcProjectsList()
-        matchProjects = [project for project in projectsList if project.get('title') == self.projectDirName]
-        folderPaths = getProjectPath(self.projectContainerDir)
+        matchProjects = [project for project in projectsList
+                         if project.get('title') == self.projectDirName
+                         and project.get('project_dir')
+                         and os.path.isdir(project['project_dir'])]
         # create an empty project or load an exists one
-        if not matchProjects or not folderPaths:
+        if not matchProjects:
             # create an empty project
             self.emptyProject = createEmptyProject(self.projectPath, self.projectDirName)
             self.projectName = pwobj.String(self.emptyProject[-1].split()[-1])
