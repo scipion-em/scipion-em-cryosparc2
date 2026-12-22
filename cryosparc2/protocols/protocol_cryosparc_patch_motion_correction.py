@@ -38,9 +38,13 @@ from pyworkflow.protocol.params import (PointerParam, FloatParam, BooleanParam, 
 
 from .protocol_base import ProtCryosparcBase
 from ..utils import (addComputeSectionParams, cryosparcValidate, gpusValidate, doImportMovies,
-                     waitForCryosparc, micrographsNeedFlipY, writeMrcFlippedY)
+                     waitForCryosparc, micrographsNeedFlipY, writeMrcFlippedY, getVersionedEnumValue,
+                     getCryosparcVersion, parse_version)
+from ..constants import V5_0_0
 
 # cryoSPARC's output F-crop factors
+# cryoSPARC v4 takes the F-crop factor by its key ('1', '1/2'...), v5 by its value
+FCROP_KEYS = ['1', '1/2', '1/4']
 FCROP_FACTORS = [1.0, 0.5, 0.25]
 FCROP_LABELS = ['1 (no crop)', '1/2', '1/4']
 # How each movie link is named, so that cryoSPARC's micrograph tells which movie it comes from
@@ -272,15 +276,18 @@ class ProtCryoSparcPatchMotionCorrection(ProtCryosparcBase):
         """ Define a list with all protocol parameters names"""
         self._paramsName = ['res_max_align', 'bfactor', 'frame_start', 'frame_end', 'override_total_exp',
                             'variable_dose', 'smooth_lambda_cal', 'override_K_Z', 'override_K_Y',
-                            'override_K_X', 'num_std_hot', 'tile_extent', 'memoryfix2', 'output_f16',
-                            'do_plots', 'num_plots']
+                            'override_K_X', 'memoryfix2', 'output_f16', 'do_plots', 'num_plots']
+        # cryoSPARC v4 does not have these parameters
+        if parse_version(getCryosparcVersion()) >= parse_version(V5_0_0):
+            self._paramsName += ['num_std_hot', 'tile_extent']
         self.lane = str(self.getAttributeValue('compute_lane'))
 
     def doPatchMotionCorrection(self):
         input_group_connect = {"movies": self.movies.get()}
         # cryoSPARC's denoiser training data are not used here
         params = {'output_half_mics': 'False',
-                  'output_fcrop_factor': str(FCROP_FACTORS[self.output_fcrop_factor.get()])}
+                  'output_fcrop_factor': str(getVersionedEnumValue(self.output_fcrop_factor.get(),
+                                                                    FCROP_KEYS, FCROP_FACTORS))}
         for paramName in self._paramsName:
             value = self.getAttributeValue(paramName)
             if value is not None and str(value) != '':
